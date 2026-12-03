@@ -11,6 +11,7 @@ const LEFT = new Set(['ArrowLeft', 'KeyA']);
 const RIGHT = new Set(['ArrowRight', 'KeyD']);
 const CONFIRM = new Set(['Space', 'Enter']);
 const PAUSE = new Set(['KeyP', 'Escape']);
+const SELECT = new Set(['Digit1', 'Digit2', 'Digit3']);
 
 export function createInput(target) {
   let up = false;
@@ -18,6 +19,7 @@ export function createInput(target) {
   let left = false;
   let right = false;
   let actions = 0;
+  let select = -1;
 
   window.addEventListener('keydown', (event) => {
     if (UP.has(event.code)) up = true;
@@ -28,6 +30,8 @@ export function createInput(target) {
       if (!event.repeat) actions |= ACTION_CONFIRM;
     } else if (PAUSE.has(event.code)) {
       if (!event.repeat) actions |= ACTION_PAUSE;
+    } else if (SELECT.has(event.code)) {
+      if (!event.repeat) select = Number(event.code.slice(5)) - 1;
     } else return;
     event.preventDefault();
   });
@@ -61,6 +65,12 @@ export function createInput(target) {
     takeActions() {
       const taken = actions;
       actions = 0;
+      return taken;
+    },
+    /** The car-choice key pressed since the last call (0, 1 or 2), or -1 for none. */
+    takeSelect() {
+      const taken = select;
+      select = -1;
       return taken;
     },
   };

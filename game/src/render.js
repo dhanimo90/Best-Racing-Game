@@ -2,7 +2,7 @@
 // playfield is scaled to fit the window and centred, the margin filled with the backdrop colour.
 // Flat vector shapes, canvas text for the HUD and the panels.
 
-import { BOOST_PADS, FIELD, FONT, LAPS, PALETTE, ROAD_HALF } from './config.js';
+import { BOOST_PADS, CAR_CHOICES, FIELD, FONT, LAPS, PALETTE, ROAD_HALF } from './config.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -32,6 +32,8 @@ export function createRenderer(canvas) {
   const context = canvas.getContext('2d');
   const view = { scale: 1, x: 0, y: 0 };
   let geo = null;
+  // Frames painted: drives the win confetti, so it falls while the results are up.
+  let frames = 0;
 
   function resize() {
     const ratio = window.devicePixelRatio || 1;
@@ -44,8 +46,9 @@ export function createRenderer(canvas) {
     view.y = (height - FIELD.height * view.scale) / 2;
   }
 
-  /** The follow camera: zoomed in on the player, clamped so the view never leaves the field. */
-  const CAM_ZOOM = 1.6;
+  /** The follow camera: zoomed in on the player, clamped so the view never leaves the field.
+   * 1.35 keeps the player car big while showing enough of the circuit to read the corner. */
+  const CAM_ZOOM = 1.35;
   function applyCamera(player) {
     const vw = FIELD.width / CAM_ZOOM;
     const vh = FIELD.height / CAM_ZOOM;
@@ -398,7 +401,7 @@ export function createRenderer(canvas) {
   function drawStandings(state) {
     const order = state.cars.slice().sort((a, b) => a.position - b.position);
     const x0 = FIELD.width - 266;
-    const y0 = 84;
+    const y0 = 108;
     const w = 250;
     const h = 26 + order.length * 20;
     panel(x0, y0, w, h);
@@ -419,6 +422,25 @@ export function createRenderer(canvas) {
     }
   }
 
+  /** The start gantry: three lights above the countdown number. During the countdown the
+   * first `lit` lights burn red; when the lights go out all three flash green. */
+  function drawLights(lit, green) {
+    panel(552, 196, 176, 68);
+    for (let i = 0; i < 3; i += 1) {
+      const x = 592 + i * 48;
+      const on = green || i < lit;
+      context.fillStyle = on ? (green ? PALETTE.hudGood : '#e5484d') : 'rgba(255, 255, 255, 0.14)';
+      context.beginPath();
+      context.arc(x, 230, 19, 0, Math.PI * 2);
+      context.fill();
+      if (on) {
+        context.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+        context.lineWidth = 2;
+        context.stroke();
+      }
+    }
+  }
+
   function drawHud(state, best) {
     const player = state.cars[0];
     const speed = Math.hypot(player.vx, player.vy);
@@ -426,16 +448,18 @@ export function createRenderer(canvas) {
     panel(16, 12, 250, 64);
     text(`LAP ${Math.min(player.lap, LAPS)}/${LAPS}`, 30, 40, 26, PALETTE.text, 'left', 800);
     text(`POS  P${player.position}/6`, 30, 64, 20, player.position <= 3 ? PALETTE.hudGood : PALETTE.text, 'left', 700);
-    panel(FIELD.width - 266, 12, 250, 64);
+    panel(FIELD.width - 266, 12, 250, 88);
     const lapTime = state.phase === 'race' || state.phase === 'done' ? state.elapsed - player.lapStart : 0;
     text(`TIME  ${fmtTime(lapTime)}`, FIELD.width - 30, 40, 20, PALETTE.text, 'right', 700);
+    const raceTime = state.phase === 'race' || state.phase === 'done' ? state.elapsed : 0;
+    text(`RACE  ${fmtTime(raceTime)}`, FIELD.width - 30, 64, 16, PALETTE.muted, 'right', 600);
     const last = player.lapTimes.length > 0 ? player.lapTimes[player.lapTimes.length - 1] : 0;
-    text(`LAST  ${fmtTime(last)}   BEST  ${fmtTime(best)}`, FIELD.width - 30, 64, 16, PALETTE.muted, 'right', 600);
+    text(`LAST  ${fmtTime(last)}   BEST  ${fmtTime(best)}`, FIELD.width - 30, 88, 16, PALETTE.muted, 'right', 600);
     drawStandings(state);
     // Speed, bottom right, off the road.
     panel(FIELD.width - 206, FIELD.height - 76, 190, 60);
-    text(`${speedKmh}`, FIELD.width - 66, FIELD.height - 30, 34, PALETTE.text, 'right', 800);
-    text('km/h', FIELD.width - 30, FIELD.height - 30, 16, PALETTE.muted, 'right', 600);
+    text(`${speedKmh}`, FIELD.width - 66, FIELD.height - 28, 42, PALETTE.text, 'right', 800);
+    text('km/h', FIELD.width - 30, FIELD.height - 28, 16, PALETTE.muted, 'right', 600);
     // Speed bar under the number.
     const barW = 170;
     const barX = FIELD.width - 196;
@@ -450,8 +474,10 @@ export function createRenderer(canvas) {
     drawMinimap(state);
     if (state.phase === 'countdown') {
       const n = Math.ceil(state.countdown);
+      drawLights(n, false);
       text(n > 0 ? String(n) : 'GO!', FIELD.width / 2, 330, 110, n > 0 ? PALETTE.accent : PALETTE.hudGood, 'center', 800);
     } else if (state.goFlash > 0) {
+      drawLights(0, true);
       context.globalAlpha = Math.min(1, state.goFlash);
       text('GO!', FIELD.width / 2, 330, 110, PALETTE.hudGood, 'center', 800);
       context.globalAlpha = 1;
@@ -463,17 +489,77 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawTitle(state, best) {
-    panel(340, 150, 600, 330);
-    text('MAKE.FUN  •  BEST RACING GAME', 640, 182, 15, PALETTE.muted, 'center', 700);
-    text('SUNSET CIRCUIT GP', 640, 222, 52, PALETTE.accent, 'center', 800);
-    text('A 3-lap top-down Grand Prix — six cars, one flag.', 640, 258, 20, PALETTE.text, 'center', 600);
-    text('Boost pads live on the main straight — tuck behind a rival to slipstream.', 640, 286, 16, PALETTE.muted, 'center', 600);
-    text('ON THE GRID:  YOU  •  NOVA  •  KIWI  •  ORBIT  •  VESPA  •  COMET', 640, 314, 15, PALETTE.text, 'center', 700);
-    text('↑ / W  accelerate      ↓ / S  brake', 640, 348, 19, PALETTE.text, 'center', 700);
-    text('← → / A D  steer      P  pause', 640, 374, 19, PALETTE.text, 'center', 700);
-    text(`Best lap: ${fmtTime(best)}`, 640, 410, 18, PALETTE.accent, 'center', 700);
-    text('Press SPACE or click to start', 640, 450, 22, PALETTE.hudGood, 'center', 800);
+  /** One machine card on the title screen: a top-down car, its name and line, and three
+   * stat bars (acceleration, top speed, grip). The picked card gets the accent border. */
+  function drawCarCard(choice, index, x, y, selected) {
+    const w = 200;
+    const h = 168;
+    context.fillStyle = selected ? 'rgba(242, 153, 74, 0.16)' : 'rgba(255, 255, 255, 0.05)';
+    roundRect(context, x, y, w, h, 10);
+    context.fill();
+    context.strokeStyle = selected ? PALETTE.accent : PALETTE.panelBorder;
+    context.lineWidth = selected ? 3 : 1.5;
+    context.stroke();
+    text(`[${index + 1}]`, x + 10, y + 20, 12, PALETTE.muted, 'left', 700);
+    // The machine, top-down, nose to the right.
+    context.save();
+    context.translate(x + w / 2, y + 46);
+    context.fillStyle = '#14161a';
+    context.fillRect(-12, -13, 7, 6);
+    context.fillRect(8, -13, 7, 6);
+    context.fillRect(-12, 7, 7, 6);
+    context.fillRect(8, 7, 7, 6);
+    context.fillStyle = choice.color;
+    context.beginPath();
+    context.moveTo(20, 0);
+    context.lineTo(12, -9);
+    context.lineTo(-13, -9);
+    context.lineTo(-18, -6);
+    context.lineTo(-18, 6);
+    context.lineTo(-13, 9);
+    context.lineTo(12, 9);
+    context.closePath();
+    context.fill();
+    context.fillStyle = choice.dark;
+    roundRect(context, -4, -6, 13, 12, 4);
+    context.fill();
+    context.fillStyle = '#ffffff';
+    context.fillRect(-2, -9, 4, 18);
+    context.fillStyle = choice.dark;
+    context.fillRect(-21, -11, 4, 22);
+    context.restore();
+    text(choice.name, x + w / 2, y + 84, 20, selected ? PALETTE.accent : PALETTE.text, 'center', 800);
+    text(choice.desc, x + w / 2, y + 106, 12, PALETTE.muted, 'center', 600);
+    const bars = [
+      ['ACCEL', choice.accel / 520],
+      ['TOP', choice.topSpeed / 505],
+      ['GRIP', Math.max(0, Math.min(1, (choice.grip - 0.85) / 0.3))],
+    ];
+    for (let i = 0; i < bars.length; i += 1) {
+      const by = y + 120 + i * 13;
+      text(bars[i][0], x + 12, by, 10, PALETTE.muted, 'left', 700);
+      context.fillStyle = 'rgba(255, 255, 255, 0.15)';
+      context.fillRect(x + 56, by - 8, 132, 6);
+      context.fillStyle = selected ? PALETTE.accent : choice.color;
+      context.fillRect(x + 56, by - 8, 132 * Math.max(0.08, Math.min(1, bars[i][1])), 6);
+    }
+    if (selected) text('SELECTED', x + w / 2, y + h - 6, 12, PALETTE.accent, 'center', 800);
+  }
+
+  function drawTitle(state, best, selection) {
+    panel(300, 56, 680, 500);
+    text('MAKE.FUN  •  BEST RACING GAME', 640, 88, 15, PALETTE.muted, 'center', 700);
+    text('SUNSET CIRCUIT GP', 640, 128, 46, PALETTE.accent, 'center', 800);
+    text('A 3-lap top-down Grand Prix — six cars, one flag.', 640, 160, 19, PALETTE.text, 'center', 600);
+    text('Boost pads live on the main straight — tuck behind a rival to slipstream.', 640, 184, 15, PALETTE.muted, 'center', 600);
+    text('PICK YOUR MACHINE — press 1, 2 or 3', 640, 216, 15, PALETTE.accent, 'center', 800);
+    for (let i = 0; i < CAR_CHOICES.length; i += 1) {
+      drawCarCard(CAR_CHOICES[i], i, 320 + i * 220, 232, i === selection);
+    }
+    text('↑ / W  accelerate      ↓ / S  brake', 640, 424, 19, PALETTE.text, 'center', 700);
+    text('← → / A D  steer      P  pause', 640, 450, 19, PALETTE.text, 'center', 700);
+    text(`Best lap: ${fmtTime(best)}`, 640, 486, 18, PALETTE.accent, 'center', 700);
+    text('Press SPACE or click to start', 640, 522, 22, PALETTE.hudGood, 'center', 800);
     drawStandings(state);
     drawMinimap(state);
   }
@@ -488,30 +574,53 @@ export function createRenderer(canvas) {
 
   function drawOver(state, best) {
     const order = state.cars.slice().sort((a, b) => a.position - b.position);
+    const youWon = state.cars[0].position === 1;
+    const winner = order[0];
+    // Win confetti: deterministic pieces that fall while the results are up.
+    if (youWon) {
+      const confetti = [PALETTE.accent, PALETTE.hudGood, PALETTE.boost, '#f2c94c', '#9b6dd6', '#ff5a5a'];
+      for (let i = 0; i < 60; i += 1) {
+        const seed = i * 2654435761;
+        const x = (seed % 1240) + 20;
+        const y = (((seed >> 8) % 700) + frames * 4) % 720;
+        context.fillStyle = confetti[i % confetti.length];
+        context.fillRect(x, y, 7, 4);
+      }
+    }
     panel(330, 110, 620, 440);
-    text('RACE COMPLETE', 640, 168, 42, PALETTE.accent, 'center', 800);
-    text('Pos    Driver        Laps    Best lap', 380, 210, 18, PALETTE.muted, 'left', 700);
+    text(youWon ? 'YOU WIN!' : 'RACE COMPLETE', 640, 168, 42, youWon ? PALETTE.hudGood : PALETTE.accent, 'center', 800);
+    text('Pos    Driver        Laps    Best lap      Time        Gap', 372, 210, 18, PALETTE.muted, 'left', 700);
     for (let i = 0; i < order.length; i += 1) {
       const car = order[i];
       const y = 248 + i * 34;
       const isPlayer = car.driver.name === 'YOU';
-      text(`${car.position}`, 380, y, 20, isPlayer ? PALETTE.accent : PALETTE.text, 'left', 800);
-      text(car.driver.name, 440, y, 20, isPlayer ? PALETTE.accent : PALETTE.text, 'left', 700);
-      text(`${car.lapsDone}/${LAPS}`, 590, y, 20, PALETTE.text, 'left', 600);
-      text(fmtTime(car.bestLap), 700, y, 20, PALETTE.text, 'left', 600);
-      if (car.finished) text(fmtTime(car.finishTime), 850, y, 20, PALETTE.muted, 'left', 600);
+      text(`${car.position}`, 372, y, 20, isPlayer ? PALETTE.accent : PALETTE.text, 'left', 800);
+      text(car.driver.name, 424, y, 20, isPlayer ? PALETTE.accent : PALETTE.text, 'left', 700);
+      text(`${car.lapsDone}/${LAPS}`, 560, y, 20, PALETTE.text, 'left', 600);
+      text(fmtTime(car.bestLap), 648, y, 20, PALETTE.text, 'left', 600);
+      if (car.finished) text(fmtTime(car.finishTime), 758, y, 20, PALETTE.muted, 'left', 600);
+      // The gap to the winner, so the table reads like a real result: +0.412, not just times.
+      const gap = !car.finished
+        ? '—'
+        : car === winner
+          ? '—'
+          : `+${(car.finishTime - winner.finishTime).toFixed(3)}`;
+      text(gap, 868, y, 20, isPlayer ? PALETTE.accent : PALETTE.gap, 'left', 600);
     }
     text(`Your best lap: ${fmtTime(best)}`, 640, 480, 18, PALETTE.accent, 'center', 700);
     text('Press SPACE to race again', 640, 516, 20, PALETTE.hudGood, 'center', 800);
   }
 
-  function draw(state, screen, best) {
+  function draw(state, screen, best, selection) {
     resize();
+    frames += 1;
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.fillStyle = PALETTE.backdrop;
     context.fillRect(0, 0, canvas.width, canvas.height);
-    // World layer: the follow camera zooms in on the player.
-    applyCamera(state.cars[0]);
+    // World layer: the title shows the whole circuit, so the track reads in one screenshot;
+    // every other screen follows the player with the camera.
+    if (screen === SCREEN_TITLE) applyField();
+    else applyCamera(state.cars[0]);
     // Grass, two tones in a checker of big squares.
     context.fillStyle = PALETTE.grass;
     context.fillRect(0, 0, FIELD.width, FIELD.height);
@@ -529,7 +638,7 @@ export function createRenderer(canvas) {
     drawSpeedLines(state.cars[0]);
     // HUD layer: fixed to the field, never zoomed.
     applyField();
-    if (screen === SCREEN_TITLE) drawTitle(state, best);
+    if (screen === SCREEN_TITLE) drawTitle(state, best, selection ?? 0);
     else if (screen === SCREEN_PAUSED) drawPaused();
     else if (screen === SCREEN_OVER) drawOver(state, best);
     else drawHud(state, best);

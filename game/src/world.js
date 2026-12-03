@@ -161,7 +161,8 @@ export function createWorld(random) {
 
     const drifting = Math.abs(drive.steer) >= 0.95 && Math.abs(vF) > 300;
     car.drifting = drifting;
-    const grip = drifting ? PLAYER.driftGrip : PLAYER.grip;
+    // The driver's grip factor (1 for every rival; the player's car choice sets it).
+    const grip = drifting ? PLAYER.driftGrip : PLAYER.grip * (d.grip ?? 1);
     vL *= Math.exp(-grip * dt);
     if (drifting) vF -= vF * 0.3 * dt;
 
@@ -342,7 +343,11 @@ export function createWorld(random) {
     }
 
     rankCars();
-    if (cars[0].finished) state.phase = 'done';
+    // The race is over only when the whole field has finished, so the results table can
+    // fill in: the player crossing the line does not freeze the rivals mid-lap. (The live
+    // game still shows the over screen as soon as the player finishes; the staged end
+    // shot keeps stepping until the field is in.)
+    if (cars.every((c) => c.finished)) state.phase = 'done';
     return events;
   }
 

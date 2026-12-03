@@ -77,7 +77,9 @@ export const BOOST_PADS = [
   { at: 2700, half: 46 },
 ];
 
-/** The drivers: the player first, then the five rivals, each with its own pace and colour. */
+/** The drivers: the player first, then the five rivals, each with its own pace and colour.
+ * `grip` is a multiplier on the base lateral grip (PLAYER.grip): 1 is neutral, above 1 the
+ * car holds the line, below 1 it slides more. Rivals all run 1. */
 export const DRIVERS = [
   { name: 'YOU', color: '#e5484d', dark: '#8f2b2e', topSpeed: 470, accel: 430, skill: 1.0, openWheel: false },
   { name: 'NOVA', color: '#4f8ef7', dark: '#2c5aa8', topSpeed: 462, accel: 424, skill: 0.97, openWheel: true },
@@ -101,7 +103,7 @@ export const PALETTE = {
   kerbWhite: '#f2f0e8',
   centreLine: '#c8c25a',
   startLine: '#f2f2f2',
-  panel: 'rgba(20, 24, 34, 0.88)',
+  panel: 'rgba(20, 24, 34, 0.96)',
   panelBorder: '#3a4152',
   text: '#f2f4f6',
   muted: '#aab2c0',
@@ -120,9 +122,47 @@ export const PALETTE = {
   patchDark: '#775f3a',
   skid: 'rgba(18, 18, 22, 0.5)',
   boost: '#39c5d8',
+  // The finish-screen gap column.
+  gap: '#8b94a7',
 };
 
 export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 
 /** Where the best lap is kept between visits (this browser only). */
 export const BEST_KEY = 'sunset-circuit-gp.best-lap';
+
+/**
+ * The three machines the player picks on the title screen (keys 1 / 2 / 3). Each one is a
+ * real setup, not a skin: top speed, acceleration and grip all change how the car drives,
+ * and the choice is applied to the player driver at race start. FALCON is the balanced
+ * default — the same numbers YOU ran before, so the staged screenshots are unchanged.
+ */
+export const CAR_CHOICES = [
+  {
+    name: 'FALCON',
+    desc: 'Balanced — quick everywhere',
+    color: '#ff5a5a',
+    dark: '#a83232',
+    topSpeed: 470,
+    accel: 430,
+    grip: 1.0,
+  },
+  {
+    name: 'VIPER',
+    desc: 'Rocket off the line',
+    color: '#2fd8c8',
+    dark: '#1a8a80',
+    topSpeed: 452,
+    accel: 520,
+    grip: 0.92,
+  },
+  {
+    name: 'TITAN',
+    desc: 'Fastest down the straight',
+    color: '#f2c94c',
+    dark: '#a8862a',
+    topSpeed: 505,
+    accel: 380,
+    grip: 1.08,
+  },
+];

@@ -6,7 +6,7 @@
 // that scene instead of running the loop, paints it twice and sets window.__shotReady for a
 // screenshot.
 
-import { BEST_KEY, STEP } from './config.js';
+import { BEST_KEY, CAR_CHOICES, STEP } from './config.js';
 import { createRandom } from './random.js';
 import { createWorld, EVENT_FINISH, EVENT_LAP } from './world.js';
 import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
@@ -60,6 +60,8 @@ function runGame() {
   let best = readBest();
   let accumulator = 0;
   let last = performance.now();
+  // The machine picked on the title screen (keys 1 / 2 / 3); 0 is FALCON, the default.
+  let carChoice = 0;
 
   // Screen readers (and anyone watching the page's text) hear the screen changes and each lap.
   function announce(message) {
@@ -67,10 +69,18 @@ function runGame() {
   }
 
   function startRace() {
+    // Apply the picked machine to the player driver: a real setup, not a skin.
+    const choice = CAR_CHOICES[carChoice];
+    const you = world.state.cars[0].driver;
+    you.topSpeed = choice.topSpeed;
+    you.accel = choice.accel;
+    you.grip = choice.grip;
+    you.color = choice.color;
+    you.dark = choice.dark;
     world.reset();
     accumulator = 0;
     screen = SCREEN_PLAY;
-    announce('Racing. 3 laps, 6 cars. First to the flag wins.');
+    announce(`Racing ${choice.name}. 3 laps, 6 cars. First to the flag wins.`);
   }
 
   function endRace() {
@@ -85,6 +95,11 @@ function runGame() {
 
   function handleActions() {
     const actions = input.takeActions();
+    const sel = input.takeSelect();
+    if (sel >= 0 && screen === SCREEN_TITLE) {
+      carChoice = sel;
+      announce(`Picked ${CAR_CHOICES[carChoice].name}: ${CAR_CHOICES[carChoice].desc}.`);
+    }
     if (actions & ACTION_CONFIRM && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) startRace();
     else if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
       screen = SCREEN_PAUSED;
@@ -117,7 +132,7 @@ function runGame() {
     } else {
       accumulator = 0;
     }
-    renderer.draw(world.state, screen, best);
+    renderer.draw(world.state, screen, best, carChoice);
   }
 
   // Leaving the tab pauses a running race rather than letting rivals pull away unseen.
