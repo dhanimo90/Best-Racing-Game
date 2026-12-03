@@ -15,9 +15,11 @@ ORBIT, VESPA and COMET — each with its own pace and racing line. The field rub
 gently so the fight stays close for the whole race.
 
 Corners reward braking early: carry too much speed in and the car drifts wide, scrubs
-speed and leaves skid marks; run off the road onto the grass and you are capped and
-dragged. A lap counter, live position, speed readout, lap times and best lap are always
-on screen, and crossing the checkered line after lap 3 ends the race.
+speed and leaves skid marks and smoke; run off the road onto the grass and you are capped and
+dragged. Tuck in behind a rival to slipstream — the HUD says SLIPSTREAM! and the top speed
+rises. A lap counter, live position, a live standings board, a track minimap, speed readout,
+lap times and best lap are always on screen, and crossing the checkered line after lap 3 ends
+the race. The camera follows your car; the minimap keeps the whole circuit in view.
 
 ## Controls
 
@@ -41,9 +43,11 @@ Then open http://localhost:8080 in desktop Chrome. `?seed=N` fixes the race;
 - `main.ts` — the hand-in program (Node 22, stdlib only): copies `game/` and
   `screenshots/` to `/output` and writes `dossier.json` with the vendored make.fun library.
 - `game/` — the playable game as static files (`index.html` + ES modules under `src/`):
-  `config.js` (tuning, circuit, drivers), `track.js` (Catmull-Rom centreline),
-  `world.js` (physics, rival AI, laps, positions), `render.js` (drawing, HUD, screens),
-  `input.js`, `shots.js` (deterministic screenshot scenes), `main.js` (boot and loop).
+  `config.js` (tuning, circuit, drivers, slipstream), `track.js` (Catmull-Rom centreline),
+  `world.js` (physics, rival AI, laps, positions, slipstream, drift smoke, terrain patches),
+  `render.js` (follow camera, minimap, live standings, lap banner, speed bar, name labels,
+  drawing, HUD, screens), `input.js`, `shots.js` (deterministic screenshot scenes),
+  `main.js` (boot and loop).
 - `vendor/makefun-game.ts` — the make.fun library, copied from the kit unchanged.
 - `screenshots/` — three real renders of the game's own code in Chrome.
 - `shots.json` — the screenshot scenes and their query strings.

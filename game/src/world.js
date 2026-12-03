@@ -3,7 +3,7 @@
 // returns what happened as bit flags, so the caller can react without the world knowing about
 // screens or sound. Nothing here allocates after createWorld returns.
 
-import { BOOST, BOOST_PADS, CAR_COUNT, COUNTDOWN, DRIVERS, FIELD, LAPS, OFF_ROAD, PLAYER, ROAD_HALF, RUBBER_BAND, SAMPLE_EVERY, STEP } from './config.js';
+import { BOOST, BOOST_PADS, CAR_COUNT, COUNTDOWN, DRIVERS, FIELD, LAPS, OFF_ROAD, PLAYER, ROAD_HALF, RUBBER_BAND, SAMPLE_EVERY, SLIPSTREAM, STEP } from './config.js';
 import { buildTrack, indexDelta, maxCurvatureAhead, nearestSample, nearestSampleFull, pointAhead } from './track.js';
 
 export const EVENT_LAP = 1;
@@ -50,6 +50,16 @@ export function createWorld(random) {
       tyres.push({ x: s[0] + nx * side * (ROAD_HALF + 26), y: s[1] + ny * side * (ROAD_HALF + 26) });
     }
   }
+  // Dry patches on the grass, clear of the road: the infield is terrain, not flat green.
+  const patches = [];
+  for (let i = 0; i < 40 && patches.length < 14; i += 1) {
+    const x = 60 + random() * (FIELD.width - 120);
+    const y = 60 + random() * (FIELD.height - 120);
+    const near = nearestSampleFull(track, x, y);
+    if (near.dist > ROAD_HALF + 70) {
+      patches.push({ x, y, rx: 45 + random() * 65, ry: 26 + random() * 42, rot: random() * Math.PI, dark: random() < 0.5 });
+    }
+  }
 
   const cars = [];
   for (let i = 0; i < CAR_COUNT; i += 1) {
@@ -59,7 +69,7 @@ export function createWorld(random) {
       sample: 0, progress: 0, lap: 1, lapsDone: 0,
       lapStart: 0, lapTimes: [], totalTime: 0, bestLap: 0,
       finished: false, finishTime: 0, position: i + 1,
-      offRoad: false, drifting: false, onBoost: false,
+      offRoad: false, drifting: false, onBoost: false, slipstream: false,
       offset: rollOffset(random), offsetTimer: 2 + random() * 4,
     });
   }
@@ -67,9 +77,10 @@ export function createWorld(random) {
   const skids = [];
   const dust = [];
   const state = {
-    track, cars, trees, tyres,
+    track, cars, trees, tyres, patches,
     skids, dust,
     phase: 'countdown', countdown: COUNTDOWN, goFlash: 0,
+    lapFlash: 0, lapFlashLap: 1,
     elapsed: 0,
   };
 
@@ -109,10 +120,13 @@ export function createWorld(random) {
       car.offRoad = false;
       car.drifting = false;
       car.onBoost = false;
+      car.slipstream = false;
     }
     state.phase = 'countdown';
     state.countdown = COUNTDOWN;
     state.goFlash = 0;
+    state.lapFlash = 0;
+    state.lapFlashLap = 1;
     state.elapsed = 0;
   }
 
@@ -134,7 +148,7 @@ export function createWorld(random) {
     let vF = car.vx * fx + car.vy * fy;
     let vL = car.vx * rx + car.vy * ry;
 
-    const top = car.onBoost ? BOOST.topSpeed : d.topSpeed;
+    const top = car.onBoost ? BOOST.topSpeed : d.topSpeed + (car.slipstream ? SLIPSTREAM.topBonus : 0);
     if (drive.throttle > 0) vF += d.accel * drive.throttle * dt;
     if (drive.brake > 0) vF -= PLAYER.brake * drive.brake * dt;
     if (vF > top) vF = top;
@@ -176,6 +190,10 @@ export function createWorld(random) {
     if (car.drifting || (drive.brake > 0 && Math.abs(vF) > 320)) {
       if (skids.length > 500) skids.shift();
       skids.push({ x: car.x - nfx * 14, y: car.y - nfy * 14, angle: car.angle, life: 1 });
+    }
+    // Drifting throws grey smoke off the rear wheels; off-road running throws dust.
+    if (car.drifting && Math.abs(vF) > 300 && dust.length < 120) {
+      dust.push({ x: car.x - nfx * 14 + (random() - 0.5) * 8, y: car.y - nfy * 14 + (random() - 0.5) * 8, life: 0.5, r: 4 + random() * 4, smoke: true });
     }
     if (car.offRoad && Math.abs(vF) > 120 && dust.length < 120) {
       dust.push({ x: car.x - nfx * 12, y: car.y - nfy * 12, life: 0.7, r: 5 + random() * 5 });
@@ -235,6 +253,31 @@ export function createWorld(random) {
     if (state.phase !== 'race') return 0;
     state.elapsed += dt;
     if (state.goFlash > 0) state.goFlash -= dt;
+    if (state.lapFlash > 0) state.lapFlash -= dt;
+
+    // Slipstream, player only: tuck in behind a rival and the car picks up pace. Checked
+    // from last step's positions, so it applies while the player holds the gap.
+    const player = cars[0];
+    const pSpeed = Math.hypot(player.vx, player.vy);
+    let slip = false;
+    if (!player.finished && pSpeed > SLIPSTREAM.minSpeed) {
+      for (let j = 1; j < cars.length; j += 1) {
+        const rival = cars[j];
+        if (rival.finished) continue;
+        const ahead = rival.progress - player.progress;
+        if (ahead < SLIPSTREAM.behindMin || ahead > SLIPSTREAM.behindMax) continue;
+        const dx = rival.x - player.x;
+        const dy = rival.y - player.y;
+        const fx = Math.cos(player.angle);
+        const fy = Math.sin(player.angle);
+        const lateral = Math.abs(-dx * fy + dy * fx);
+        if (lateral < SLIPSTREAM.lateral) {
+          slip = true;
+          break;
+        }
+      }
+    }
+    player.slipstream = slip;
 
     for (let i = 0; i < cars.length; i += 1) {
       const car = cars[i];
@@ -251,7 +294,11 @@ export function createWorld(random) {
         if (car.bestLap === 0 || lapTime < car.bestLap) car.bestLap = lapTime;
         car.lapStart = state.elapsed;
         car.lap = Math.min(LAPS, car.lapsDone + 1);
-        if (i === 0) events |= EVENT_LAP;
+        if (i === 0) {
+          events |= EVENT_LAP;
+          state.lapFlash = 2;
+          state.lapFlashLap = car.lap;
+        }
       }
       if (car.lapsDone >= LAPS && !car.finished) {
         car.finished = true;

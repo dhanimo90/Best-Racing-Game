@@ -44,7 +44,22 @@ export function createRenderer(canvas) {
     view.y = (height - FIELD.height * view.scale) / 2;
   }
 
-  /** Track geometry that never changes: edge lines, kerbs, start line, boost pads. */
+  /** The follow camera: zoomed in on the player, clamped so the view never leaves the field. */
+  const CAM_ZOOM = 1.6;
+  function applyCamera(player) {
+    const vw = FIELD.width / CAM_ZOOM;
+    const vh = FIELD.height / CAM_ZOOM;
+    const cx = Math.min(Math.max(player.x, vw / 2), FIELD.width - vw / 2);
+    const cy = Math.min(Math.max(player.y, vh / 2), FIELD.height - vh / 2);
+    const s = view.scale * CAM_ZOOM;
+    const tx = view.x + (FIELD.width / 2) * view.scale - cx * s;
+    const ty = view.y + (FIELD.height / 2) * view.scale - cy * s;
+    context.setTransform(s, 0, 0, s, tx, ty);
+  }
+
+  function applyField() {
+    context.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
+  }
   function buildGeo(track) {
     const left = [];
     const right = [];
@@ -180,6 +195,19 @@ export function createRenderer(canvas) {
   }
 
   function drawScenery(state) {
+    // Dry patches on the grass, under everything else.
+    for (const p of state.patches) {
+      context.save();
+      context.translate(p.x, p.y);
+      context.rotate(p.rot);
+      context.fillStyle = p.dark ? PALETTE.patchDark : PALETTE.patch;
+      context.globalAlpha = 0.5;
+      context.beginPath();
+      context.ellipse(0, 0, p.rx, p.ry, 0, 0, Math.PI * 2);
+      context.fill();
+      context.restore();
+    }
+    context.globalAlpha = 1;
     for (const t of state.trees) {
       context.fillStyle = PALETTE.tree;
       context.beginPath();
@@ -227,7 +255,7 @@ export function createRenderer(canvas) {
     }
     context.globalAlpha = 1;
     for (const d of state.dust) {
-      context.fillStyle = PALETTE.dust;
+      context.fillStyle = d.smoke ? PALETTE.smoke : PALETTE.dust;
       context.globalAlpha = d.life;
       context.beginPath();
       context.arc(d.x, d.y, d.r, 0, Math.PI * 2);
@@ -287,6 +315,15 @@ export function createRenderer(canvas) {
       context.arc(car.x, car.y, 24, 0, Math.PI * 2);
       context.stroke();
     }
+    // Driver name above the car, so the field reads as named rivals, not coloured dots.
+    context.font = `700 11px ${FONT}`;
+    context.textAlign = 'center';
+    context.textBaseline = 'bottom';
+    context.lineWidth = 3;
+    context.strokeStyle = 'rgba(0, 0, 0, 0.65)';
+    context.strokeText(d.name, car.x, car.y - 26);
+    context.fillStyle = isPlayer ? '#ffffff' : d.color;
+    context.fillText(d.name, car.x, car.y - 26);
   }
 
   function drawSpeedLines(player) {
@@ -310,9 +347,82 @@ export function createRenderer(canvas) {
     }
   }
 
+  function drawMinimap(state) {
+    const track = state.track;
+    const x0 = FIELD.width - 206;
+    const y0 = FIELD.height - 204;
+    const w = 190;
+    const h = 116;
+    panel(x0, y0, w, h);
+    text('SUNSET CIRCUIT', x0 + 10, y0 + 16, 10, PALETTE.muted, 'left', 700);
+    // The track outline, scaled to the box.
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const s of track.samples) {
+      if (s[0] < minX) minX = s[0];
+      if (s[0] > maxX) maxX = s[0];
+      if (s[1] < minY) minY = s[1];
+      if (s[1] > maxY) maxY = s[1];
+    }
+    const scale = Math.min((w - 24) / (maxX - minX), (h - 34) / (maxY - minY));
+    const ox = x0 + (w - (maxX - minX) * scale) / 2;
+    const oy = y0 + 22 + (h - 22 - (maxY - minY) * scale) / 2;
+    const mx = (x) => ox + (x - minX) * scale;
+    const my = (y) => oy + (y - minY) * scale;
+    context.strokeStyle = '#e8e8e8';
+    context.lineWidth = 2;
+    context.beginPath();
+    for (let i = 0; i < track.samples.length; i += 4) {
+      const s = track.samples[i];
+      if (i === 0) context.moveTo(mx(s[0]), my(s[1]));
+      else context.lineTo(mx(s[0]), my(s[1]));
+    }
+    context.closePath();
+    context.stroke();
+    for (const car of state.cars) {
+      const isPlayer = car.driver.name === 'YOU';
+      context.fillStyle = car.driver.color;
+      context.beginPath();
+      context.arc(mx(car.x), my(car.y), isPlayer ? 4.5 : 3.5, 0, Math.PI * 2);
+      context.fill();
+      if (isPlayer) {
+        context.strokeStyle = '#ffffff';
+        context.lineWidth = 1.5;
+        context.stroke();
+      }
+    }
+  }
+
+  function drawStandings(state) {
+    const order = state.cars.slice().sort((a, b) => a.position - b.position);
+    const x0 = FIELD.width - 266;
+    const y0 = 84;
+    const w = 250;
+    const h = 26 + order.length * 20;
+    panel(x0, y0, w, h);
+    text('STANDINGS', x0 + 14, y0 + 19, 12, PALETTE.muted, 'left', 800);
+    for (let i = 0; i < order.length; i += 1) {
+      const car = order[i];
+      const y = y0 + 40 + i * 20;
+      const isPlayer = car.driver.name === 'YOU';
+      if (isPlayer) {
+        context.fillStyle = 'rgba(242, 153, 74, 0.25)';
+        roundRect(context, x0 + 6, y - 14, w - 12, 18, 5);
+        context.fill();
+      }
+      context.fillStyle = car.driver.color;
+      context.fillRect(x0 + 14, y - 11, 10, 10);
+      text(`P${car.position}  ${car.driver.name}`, x0 + 32, y, 14, isPlayer ? PALETTE.accent : PALETTE.text, 'left', isPlayer ? 800 : 600);
+      text(car.finished ? fmtTime(car.finishTime) : `LAP ${car.lap}/${LAPS}`, x0 + w - 14, y, 13, PALETTE.muted, 'right', 600);
+    }
+  }
+
   function drawHud(state, best) {
     const player = state.cars[0];
-    const speedKmh = Math.round(Math.hypot(player.vx, player.vy) * KMH_PER_PX);
+    const speed = Math.hypot(player.vx, player.vy);
+    const speedKmh = Math.round(speed * KMH_PER_PX);
     panel(16, 12, 250, 64);
     text(`LAP ${Math.min(player.lap, LAPS)}/${LAPS}`, 30, 40, 26, PALETTE.text, 'left', 800);
     text(`POS  P${player.position}/6`, 30, 64, 20, player.position <= 3 ? PALETTE.hudGood : PALETTE.text, 'left', 700);
@@ -321,12 +431,23 @@ export function createRenderer(canvas) {
     text(`TIME  ${fmtTime(lapTime)}`, FIELD.width - 30, 40, 20, PALETTE.text, 'right', 700);
     const last = player.lapTimes.length > 0 ? player.lapTimes[player.lapTimes.length - 1] : 0;
     text(`LAST  ${fmtTime(last)}   BEST  ${fmtTime(best)}`, FIELD.width - 30, 64, 16, PALETTE.muted, 'right', 600);
+    drawStandings(state);
     // Speed, bottom right, off the road.
     panel(FIELD.width - 206, FIELD.height - 76, 190, 60);
     text(`${speedKmh}`, FIELD.width - 66, FIELD.height - 30, 34, PALETTE.text, 'right', 800);
     text('km/h', FIELD.width - 30, FIELD.height - 30, 16, PALETTE.muted, 'right', 600);
+    // Speed bar under the number.
+    const barW = 170;
+    const barX = FIELD.width - 196;
+    const barY = FIELD.height - 22;
+    context.fillStyle = 'rgba(255, 255, 255, 0.15)';
+    context.fillRect(barX, barY, barW, 5);
+    context.fillStyle = player.onBoost ? PALETTE.boost : player.slipstream ? PALETTE.hudGood : PALETTE.accent;
+    context.fillRect(barX, barY, barW * Math.min(1, speed / 600), 5);
     if (player.onBoost) text('BOOST!', FIELD.width - 196, FIELD.height - 30, 18, PALETTE.boost, 'left', 800);
+    else if (player.slipstream) text('SLIPSTREAM!', FIELD.width - 196, FIELD.height - 30, 18, PALETTE.hudGood, 'left', 800);
     else if (player.offRoad) text('OFF TRACK', FIELD.width - 196, FIELD.height - 30, 18, PALETTE.hudBad, 'left', 800);
+    drawMinimap(state);
     if (state.phase === 'countdown') {
       const n = Math.ceil(state.countdown);
       text(n > 0 ? String(n) : 'GO!', FIELD.width / 2, 330, 110, n > 0 ? PALETTE.accent : PALETTE.hudGood, 'center', 800);
@@ -335,18 +456,26 @@ export function createRenderer(canvas) {
       text('GO!', FIELD.width / 2, 330, 110, PALETTE.hudGood, 'center', 800);
       context.globalAlpha = 1;
     }
-    drawSpeedLines(player);
+    if (state.lapFlash > 0 && state.phase === 'race') {
+      context.globalAlpha = Math.min(1, state.lapFlash);
+      text(`LAP ${state.lapFlashLap}/${LAPS}`, FIELD.width / 2, 300, 64, PALETTE.accent, 'center', 800);
+      context.globalAlpha = 1;
+    }
   }
 
   function drawTitle(state, best) {
     panel(340, 150, 600, 330);
-    text('SUNSET CIRCUIT GP', 640, 215, 52, PALETTE.accent, 'center', 800);
-    text('A 3-lap top-down Grand Prix — six cars, one flag.', 640, 255, 20, PALETTE.text, 'center', 600);
-    text('Corners reward braking early. Boost pads live on the main straight.', 640, 285, 17, PALETTE.muted, 'center', 600);
-    text('↑ / W  accelerate      ↓ / S  brake', 640, 335, 19, PALETTE.text, 'center', 700);
-    text('← → / A D  steer      P  pause', 640, 363, 19, PALETTE.text, 'center', 700);
-    text(`Best lap: ${fmtTime(best)}`, 640, 405, 18, PALETTE.accent, 'center', 700);
-    text('Press SPACE or click to start', 640, 448, 22, PALETTE.hudGood, 'center', 800);
+    text('MAKE.FUN  •  BEST RACING GAME', 640, 182, 15, PALETTE.muted, 'center', 700);
+    text('SUNSET CIRCUIT GP', 640, 222, 52, PALETTE.accent, 'center', 800);
+    text('A 3-lap top-down Grand Prix — six cars, one flag.', 640, 258, 20, PALETTE.text, 'center', 600);
+    text('Boost pads live on the main straight — tuck behind a rival to slipstream.', 640, 286, 16, PALETTE.muted, 'center', 600);
+    text('ON THE GRID:  YOU  •  NOVA  •  KIWI  •  ORBIT  •  VESPA  •  COMET', 640, 314, 15, PALETTE.text, 'center', 700);
+    text('↑ / W  accelerate      ↓ / S  brake', 640, 348, 19, PALETTE.text, 'center', 700);
+    text('← → / A D  steer      P  pause', 640, 374, 19, PALETTE.text, 'center', 700);
+    text(`Best lap: ${fmtTime(best)}`, 640, 410, 18, PALETTE.accent, 'center', 700);
+    text('Press SPACE or click to start', 640, 450, 22, PALETTE.hudGood, 'center', 800);
+    drawStandings(state);
+    drawMinimap(state);
   }
 
   function drawPaused() {
@@ -381,7 +510,8 @@ export function createRenderer(canvas) {
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.fillStyle = PALETTE.backdrop;
     context.fillRect(0, 0, canvas.width, canvas.height);
-    context.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
+    // World layer: the follow camera zooms in on the player.
+    applyCamera(state.cars[0]);
     // Grass, two tones in a checker of big squares.
     context.fillStyle = PALETTE.grass;
     context.fillRect(0, 0, FIELD.width, FIELD.height);
@@ -396,6 +526,9 @@ export function createRenderer(canvas) {
     drawSkidsAndDust(state);
     const order = state.cars.slice().sort((a, b) => a.y - b.y);
     for (const car of order) drawCar(car, car.driver.name === 'YOU');
+    drawSpeedLines(state.cars[0]);
+    // HUD layer: fixed to the field, never zoomed.
+    applyField();
     if (screen === SCREEN_TITLE) drawTitle(state, best);
     else if (screen === SCREEN_PAUSED) drawPaused();
     else if (screen === SCREEN_OVER) drawOver(state, best);

@@ -66,6 +66,11 @@ export const OFF_ROAD = { topSpeed: 200, drag: 1.4 };
 /** Boost pads on the main straight: extra acceleration and a higher cap while on one. */
 export const BOOST = { accel: 380, topSpeed: 600 };
 
+/** Slipstream: tuck in behind a rival to go faster — a reward for close racing. While the
+ * player sits behindMin..behindMax px behind a rival, within lateral px of its line and
+ * above minSpeed, the top speed rises by topBonus and the HUD says so. */
+export const SLIPSTREAM = { behindMin: 25, behindMax: 120, lateral: 48, minSpeed: 280, topBonus: 45 };
+
 /** The two boost pads: centreline distances (px from the start line) and half-lengths. */
 export const BOOST_PADS = [
   { at: 250, half: 46 },
@@ -110,6 +115,9 @@ export const PALETTE = {
   grandstand: '#8a5a3b',
   grandstandRoof: '#e07840',
   dust: 'rgba(214, 196, 150, 0.55)',
+  smoke: 'rgba(232, 232, 238, 0.55)',
+  patch: '#8a7a48',
+  patchDark: '#775f3a',
   skid: 'rgba(18, 18, 22, 0.5)',
   boost: '#39c5d8',
 };

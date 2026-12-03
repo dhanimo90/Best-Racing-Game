@@ -8,8 +8,9 @@ import { maxCurvatureAhead, pointAhead } from './track.js';
 import { EVENT_FINISH } from './world.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
-/** Race seconds simulated for the play scene: mid-race, lap 2, the field still bunched. */
-const PLAY_SECONDS = 22;
+/** Race seconds simulated for the play scene: just past the lap-2 line (crossed at ~19.4 s
+ * with seed 1), so the LAP 2/3 banner shows and the field is still fighting. */
+const PLAY_SECONDS = 20.5;
 /** The end scene runs until the player finishes, or this long. */
 const END_LIMIT_SECONDS = 300;
 
